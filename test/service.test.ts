@@ -23,10 +23,17 @@ test('tables 1 to 7 taken, table 8 free', async () => {
   assert.deepEqual(body.map((table) => table.orderId), [2, 3, 6, 7, 5, 1, 4, null])
 })
 
-test('table 5: bill of 72,50 €', async () => {
+test('table 5: bill of 63,50 € with a three-course set menu', async () => {
   const { body } = await call<Bill>(serviceApp(), 'GET', '/api/orders/5/bill')
-  assert.equal(body.total, 7250)
-  assert.equal(body.lines.length, 6)
+  assert.equal(body.total, 6350)
+  assert.equal(body.lines.length, 7)
+  assert.deepEqual(body.lines[6], { label: 'Formule entrée + plat + dessert', quantity: 1, amount: -900 })
+})
+
+test('table 2: two main + dessert set menus, 38,00 €', async () => {
+  const { body } = await call<Bill>(serviceApp(), 'GET', '/api/orders/3/bill')
+  assert.equal(body.total, 3800)
+  assert.deepEqual(body.lines.at(-1), { label: 'Formule plat + dessert', quantity: 2, amount: -1050 })
 })
 
 test('4 tartes Tatin and 1 fish already sent', () => {

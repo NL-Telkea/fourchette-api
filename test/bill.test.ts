@@ -147,6 +147,26 @@ test('computeSlip: a set-menu drink is not eligible', () => {
   assert.equal(bill.total, 2450)
 })
 
+test('cancelled and draft lines never make a set menu', async () => {
+  const app = emptyApp()
+  await call(app, 'POST', '/api/orders', { table: 1 })
+  await call(app, 'POST', '/api/orders/1/lines', { dishId: 1, quantity: 1 })
+  await call(app, 'POST', '/api/orders/1/lines', { dishId: 7, quantity: 1 })
+  await call(app, 'POST', '/api/orders/1/lines', { dishId: 11, quantity: 1 })
+  await call(app, 'POST', '/api/orders/1/send')
+  await call(app, 'DELETE', '/api/orders/1/lines/3')
+  await call(app, 'POST', '/api/orders/1/lines', { dishId: 12, quantity: 1 })
+  const { body } = await call<Bill>(app, 'GET', '/api/orders/1/bill')
+  assert.deepEqual(body, {
+    lines: [
+      { label: "Soupe à l'oignon « retour d'expérience »", quantity: 1, amount: 750 },
+      { label: 'Blanquette de veau « legacy »', quantity: 1, amount: 1600 },
+      { label: 'Formule entrée + plat', quantity: 1, amount: -450 },
+    ],
+    total: 1900,
+  })
+})
+
 test('the dispatches of a long service stay in number order', { skip: 'à réactiver' }, async () => {
   const app = emptyApp()
   await call(app, 'POST', '/api/orders', { table: 1 })
