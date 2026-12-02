@@ -52,6 +52,14 @@ test('two kinds of set menu, in label order', () => {
   ])
 })
 
+test('a huge order is computed at once (297 dishes per course)', () => {
+  const dishes = Array.from({ length: 297 }, () => [S(850), M(1600), D(850)]).flat()
+  const start = performance.now()
+  const lines = setMenuDiscounts(dishes)
+  assert.ok(performance.now() - start < 1000,`calcul trop lent : ${Math.round(performance.now() - start)} ms`)
+  assert.deepEqual(lines, [{ label: SMD, quantity: 297, amount: -297 * 900 }])
+})
+
 test('a table of four: one line, quantity 4', () => {
   const dishes = [1, 2, 3, 4].flatMap(() => [S(850), M(1600), D(850)])
   assert.deepEqual(setMenuDiscounts(dishes), [{ label: SMD, quantity: 4, amount: -3600 }])

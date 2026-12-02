@@ -9,72 +9,59 @@ const THREE_COURSES = { label: 'Formule entrée + plat + dessert', priceCents: 2
 const STARTER_MAIN = { label: 'Formule entrée + plat', priceCents: 1900 }
 const MAIN_DESSERT = { label: 'Formule plat + dessert', priceCents: 1900 }
 
-type Part = { count: number; gain: number }
-type Split = { threeCourses: Part; starterMain: Part; mainDessert: Part }
-
-/** Les prix d'une course, du plus cher au moins cher. */
-function pricesOf(dishes: EligibleDish[], course: Course): number[] {
-  return dishes
+/** Les prix d'une course, du plus cher au moins cher, en sommes cumulées : sum(from, to) en temps constant. */
+function pricesOf(dishes: EligibleDish[], course: Course): { count: number; sum: (from: number, to: number) => number } {
+  const prices = dishes
     .filter((dish) => dish.course === course)
     .map((dish) => dish.priceCents)
     .sort((x, y) => y - x)
-}
-
-function sum(prices: number[], from: number, to: number): number {
-  return prices.slice(from, to).reduce((total, price) => total + price, 0)
-}
-
-const parts = (split: Split) => [split.threeCourses, split.starterMain, split.mainDessert]
-const gainOf = (split: Split) => parts(split).reduce((total, part) => total + part.gain, 0)
-const countOf = (split: Split) => parts(split).reduce((total, part) => total + part.count, 0)
-
-/** Plus de gain ; à gain égal, moins de formules ; puis la préférence trois plats > entrée + plat > plat + dessert. */
-function isBetter(candidate: Split, best: Split): boolean {
-  if (gainOf(candidate) !== gainOf(best)) return gainOf(candidate) > gainOf(best)
-  if (countOf(candidate) !== countOf(best)) return countOf(candidate) < countOf(best)
-  if (candidate.threeCourses.count !== best.threeCourses.count) return candidate.threeCourses.count > best.threeCourses.count
-  return candidate.starterMain.count > best.starterMain.count
+  const prefix = [0]
+  let running = 0
+  for (const price of prices) prefix.push((running += price))
+  // Les bornes restent dans [0, count] : le `?? 0` ne sert qu'au typage (noUncheckedIndexedAccess).
+  return { count: prices.length, sum: (from, to) => (prefix[to] ?? 0) - (prefix[from] ?? 0) }
 }
 
 /**
  * Les lignes de remise des formules de l'ardoise, avec la combinaison la plus favorable au client.
- * Chaque formule prend un plat ; les plats les plus chers vont d'abord aux formules à trois plats,
- * puis entrée + plat, puis plat + dessert. Aucune formule sans gain.
+ * Chaque formule prend exactement un plat principal ; on énumère le nombre de formules de chaque sorte
+ * (a trois plats, b entrée + plat, c plat + dessert), les plats les plus chers allant d'abord aux formules
+ * à trois plats, puis entrée + plat, puis plat + dessert. Aucune formule sans gain ; à gain égal, le moins
+ * de formules, puis a, puis b le plus grand.
  */
 export function setMenuDiscounts(dishes: EligibleDish[]): BillLine[] {
   const starters = pricesOf(dishes, 'starter')
   const mains = pricesOf(dishes, 'main')
   const desserts = pricesOf(dishes, 'dessert')
 
-  const none = { count: 0, gain: 0 }
-  let best: Split = { threeCourses: none, starterMain: none, mainDessert: none }
-  for (let a = 0; a <= Math.min(mains.length, starters.length, desserts.length); a++) {
-    for (let b = 0; a + b <= Math.min(mains.length, starters.length); b++) {
-      for (let c = 0; a + b + c <= mains.length && a + c <= desserts.length; c++) {
-        const candidate: Split = {
-          threeCourses: {
-            count: a,
-            gain: sum(starters, 0, a) + sum(mains, 0, a) + sum(desserts, 0, a) - a * THREE_COURSES.priceCents,
-          },
-          starterMain: {
-            count: b,
-            gain: sum(starters, a, a + b) + sum(mains, a, a + b) - b * STARTER_MAIN.priceCents,
-          },
-          mainDessert: {
-            count: c,
-            gain: sum(mains, a + b, a + b + c) + sum(desserts, a, a + c) - c * MAIN_DESSERT.priceCents,
-          },
-        }
-        if (isBetter(candidate, best)) best = candidate
+  const gains = (a: number, b: number, c: number) => ({
+    threeCourses:
+      starters.sum(0, a) + mains.sum(0, a) + desserts.sum(0, a) - a * THREE_COURSES.priceCents,
+    starterMain: starters.sum(a, a + b) + mains.sum(a, a + b) - b * STARTER_MAIN.priceCents,
+    mainDessert: mains.sum(a + b, a + b + c) + desserts.sum(a, a + c) - c * MAIN_DESSERT.priceCents,
+  })
+
+  let best = { a: 0, b: 0, c: 0, gain: 0 }
+  for (let a = 0; a <= Math.min(mains.count, starters.count, desserts.count); a++) {
+    for (let b = 0; a + b <= Math.min(mains.count, starters.count); b++) {
+      for (let c = 0; a + b + c <= mains.count && a + c <= desserts.count; c++) {
+        const { threeCourses, starterMain, mainDessert } = gains(a, b, c)
+        const gain = threeCourses + starterMain + mainDessert
+        const fewer = a + b + c - (best.a + best.b + best.c)
+        const better =
+          gain > best.gain ||
+          (gain === best.gain && (fewer < 0 || (fewer === 0 && (a > best.a || (a === best.a && b > best.b)))))
+        if (better) best = { a, b, c, gain }
       }
     }
   }
 
+  const split = gains(best.a, best.b, best.c)
   return [
-    { menu: THREE_COURSES, part: best.threeCourses },
-    { menu: STARTER_MAIN, part: best.starterMain },
-    { menu: MAIN_DESSERT, part: best.mainDessert },
+    { menu: THREE_COURSES, quantity: best.a, gain: split.threeCourses },
+    { menu: STARTER_MAIN, quantity: best.b, gain: split.starterMain },
+    { menu: MAIN_DESSERT, quantity: best.c, gain: split.mainDessert },
   ]
-    .filter(({ part }) => part.count > 0)
-    .map(({ menu, part }) => ({ label: menu.label, quantity: part.count, amount: -part.gain }))
+    .filter((line) => line.quantity > 0)
+    .map((line) => ({ label: line.menu.label, quantity: line.quantity, amount: -line.gain }))
 }
