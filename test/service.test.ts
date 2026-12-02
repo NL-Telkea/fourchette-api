@@ -61,6 +61,11 @@ test('an entrecôte carries the note « sans oignon »', async () => {
   assert.equal(entrecote?.dispatch, 6)
 })
 
+test('the 12 dispatches of the service are numbers, in order', async () => {
+  const { body } = await call<Dispatch[]>(serviceApp(), 'GET', '/api/dispatches')
+  assert.deepEqual(body.map((dispatch) => dispatch.number), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12])
+})
+
 test('DATA=empty: menu only', async () => {
   const app = emptyApp()
   assert.deepEqual((await call<Dispatch[]>(app, 'GET', '/api/dispatches')).body, [])
