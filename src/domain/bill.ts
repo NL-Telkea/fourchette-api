@@ -1,19 +1,37 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { isRejection } from '../rejection.ts'
 import type { Rejection } from '../rejection.ts'
-import type { Bill } from '../types.ts'
+import type { Bill, Category } from '../types.ts'
 import { readOrder } from './orders.ts'
+import { setMenuDiscounts } from './setMenu.ts'
+import type { Course, EligibleDish } from './setMenu.ts'
 
-export type SlipLine = { dish: string; quantity: number; priceCents: number }
+/** `setMenu` : le plat entre dans la formule de l'ardoise (colonne `dishes.set_menu`). */
+export type SlipLine = { dish: string; quantity: number; priceCents: number; category?: Category; setMenu?: boolean }
 
 type SlipRow = { dish: string; quantity: number; price_cents: number }
 
+const isCourse = (category: Category | undefined): category is Course =>
+  category === 'starter' || category === 'main' || category === 'dessert'
+
+/** Une unité par plat éligible : une ligne de quantité 2 compte pour deux plats. */
+function eligibleDishes(lines: SlipLine[]): EligibleDish[] {
+  return lines.flatMap((line) => {
+    const course = line.category
+    if (line.setMenu !== true || !isCourse(course)) return []
+    return Array.from({ length: line.quantity }, () => ({ course, priceCents: line.priceCents }))
+  })
+}
+
 export function computeSlip(lines: SlipLine[]): Bill {
-  const slipLines = lines.map((line) => ({
-    label: line.dish,
-    quantity: line.quantity,
-    amount: line.quantity * line.priceCents,
-  }))
+  const slipLines = [
+    ...lines.map((line) => ({
+      label: line.dish,
+      quantity: line.quantity,
+      amount: line.quantity * line.priceCents,
+    })),
+    ...setMenuDiscounts(eligibleDishes(lines)),
+  ]
   let total = 0
   for (const line of slipLines) total += line.amount
   return { lines: slipLines, total }

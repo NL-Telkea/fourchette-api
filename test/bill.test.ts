@@ -115,6 +115,38 @@ test('computeSlip: the amounts of the lines add up', () => {
   assert.equal(bill.lines.length, 2)
 })
 
+test('computeSlip: the set menu comes after the dishes, before the total', () => {
+  const bill = computeSlip([
+    { dish: 'Soupe', quantity: 1, priceCents: 750, category: 'starter', setMenu: true },
+    { dish: 'Salade', quantity: 1, priceCents: 850, category: 'starter', setMenu: true },
+    { dish: 'Rouge', quantity: 1, priceCents: 600, category: 'drink', setMenu: false },
+    { dish: 'Blanquette', quantity: 1, priceCents: 1600, category: 'main', setMenu: true },
+    { dish: 'Entrecôte', quantity: 1, priceCents: 2600, category: 'main', setMenu: false },
+    { dish: 'Fondant', quantity: 1, priceCents: 850, category: 'dessert', setMenu: true },
+  ])
+  assert.equal(bill.lines.length, 7)
+  assert.deepEqual(bill.lines[6], { label: 'Formule entrée + plat + dessert', quantity: 1, amount: -900 })
+  assert.equal(bill.total, 6350)
+})
+
+test('computeSlip: a quantity of 2 counts as two dishes', () => {
+  const bill = computeSlip([
+    { dish: 'Poisson', quantity: 2, priceCents: 1700, category: 'main', setMenu: true },
+    { dish: 'Tatin', quantity: 2, priceCents: 800, category: 'dessert', setMenu: true },
+  ])
+  assert.deepEqual(bill.lines.at(-1), { label: 'Formule plat + dessert', quantity: 2, amount: -1200 })
+  assert.equal(bill.total, 3800)
+})
+
+test('computeSlip: a set-menu drink is not eligible', () => {
+  const bill = computeSlip([
+    { dish: 'Boisson', quantity: 1, priceCents: 1600, category: 'drink', setMenu: true },
+    { dish: 'Fondant', quantity: 1, priceCents: 850, category: 'dessert', setMenu: true },
+  ])
+  assert.equal(bill.lines.length, 2)
+  assert.equal(bill.total, 2450)
+})
+
 test('the dispatches of a long service stay in number order', { skip: 'à réactiver' }, async () => {
   const app = emptyApp()
   await call(app, 'POST', '/api/orders', { table: 1 })
